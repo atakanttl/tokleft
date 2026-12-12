@@ -1,0 +1,20 @@
+{
+  "limits": [
+    {
+      "kind": "session",
+      "group": "session",
+      "percent": 100,
+      "severity": "limited",
+      "resets_at": "2026-12-13T05:00:00Z",
+      "scope": null
+    },
+    {
+      "kind": "weekly_all",
+      "group": "weekly",
+      "percent": 0,
+      "severity": "normal",
+      "resets_at": null,
+      "scope": null
+    }
+  ]
+}

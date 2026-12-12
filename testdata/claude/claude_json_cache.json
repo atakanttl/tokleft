@@ -1,0 +1,43 @@
+{
+  "oauthAccount": {
+    "organizationRateLimitTier": "default_claude_ai"
+  },
+  "cachedUsageUtilization": {
+    "fetchedAtMs": 1797114638000,
+    "utilization": {
+      "five_hour": {
+        "utilization": 2,
+        "utilization_precise": 1.2,
+        "resets_at": "2026-12-13T02:10:00+00:00"
+      },
+      "seven_day": {
+        "utilization": 51,
+        "utilization_precise": 50.1,
+        "resets_at": "2026-12-16T14:00:00+00:00"
+      },
+      "limits": [
+        {
+          "kind": "session",
+          "group": "session",
+          "percent": 2,
+          "percent_precise": 1.2,
+          "severity": "normal",
+          "resets_at": "2026-12-13T02:10:00+00:00",
+          "scope": null
+        },
+        {
+          "kind": "weekly_all",
+          "group": "weekly",
+          "percent": 51,
+          "percent_precise": 50.1,
+          "severity": "normal",
+          "resets_at": "2026-12-16T14:00:00+00:00",
+          "scope": null
+        }
+      ],
+      "extra_usage": {
+        "is_enabled": false
+      }
+    }
+  }
+}

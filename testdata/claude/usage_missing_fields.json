@@ -1,0 +1,29 @@
+{
+  "limits": [
+    {
+      "kind": "session",
+      "percent": null,
+      "percent_precise": null,
+      "severity": "normal",
+      "resets_at": "not-a-timestamp",
+      "scope": null
+    },
+    {
+      "kind": "weekly_all",
+      "percent": 25,
+      "severity": "normal",
+      "resets_at": "not-a-timestamp",
+      "scope": null
+    },
+    {
+      "kind": "weekly_opus",
+      "percent": 40,
+      "severity": "normal",
+      "resets_at": null,
+      "scope": null
+    }
+  ],
+  "unknown_future_field": {
+    "nested": true
+  }
+}
