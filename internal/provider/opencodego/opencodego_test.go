@@ -2,6 +2,7 @@ package opencodego
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -244,6 +245,37 @@ func TestFetchAuthFailures(t *testing.T) {
 		_, err := New().Fetch(context.Background())
 		if err == nil || !strings.Contains(err.Error(), "not signed in") {
 			t.Fatalf("err = %v, want 'not signed in'", err)
+		}
+	})
+}
+
+func TestFetchNetworkAndContextErrors(t *testing.T) {
+	t.Setenv("OPENCODE_API_KEY", "k")
+
+	t.Run("network error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+		t.Setenv("TOKLEFT_OPENCODE_URL", url)
+
+		_, err := New().Fetch(context.Background())
+		if err == nil || err.Error() != "network error — could not reach opencode.ai" {
+			t.Fatalf("err = %v, want 'network error — could not reach opencode.ai'", err)
+		}
+	})
+
+	t.Run("context canceled", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}))
+		defer srv.Close()
+		t.Setenv("TOKLEFT_OPENCODE_URL", srv.URL)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := New().Fetch(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
 		}
 	})
 }

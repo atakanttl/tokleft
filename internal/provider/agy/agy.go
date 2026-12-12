@@ -37,13 +37,13 @@ func (provider) Fetch(ctx context.Context) (report.Report, error) {
 			return report.Report{}, ctx.Err()
 		}
 		if errors.Is(err, exec.ErrNotFound) {
-			return report.Report{}, errors.New("agy not installed")
+			return report.Report{}, errors.New("not installed")
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
-			return report.Report{}, fmt.Errorf("agy usage failed: %s", msg)
+			return report.Report{}, fmt.Errorf("usage failed: %s", msg)
 		}
-		return report.Report{}, fmt.Errorf("agy usage failed: %w", err)
+		return report.Report{}, fmt.Errorf("usage failed: %w", err)
 	}
 
 	raw := stdout.Bytes()
@@ -53,16 +53,16 @@ func (provider) Fetch(ctx context.Context) (report.Report, error) {
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
-			return report.Report{}, fmt.Errorf("agy usage: invalid JSON (%s)", msg)
+			return report.Report{}, fmt.Errorf("invalid JSON (%s)", msg)
 		}
-		return report.Report{}, fmt.Errorf("agy usage: invalid JSON: %w", err)
+		return report.Report{}, fmt.Errorf("invalid JSON: %w", err)
 	}
 
 	if resp.Status != "SUCCESS" {
 		if msg := strings.TrimSpace(resp.Response); msg != "" {
-			return report.Report{}, fmt.Errorf("agy usage: %s", msg)
+			return report.Report{}, errors.New(msg)
 		}
-		return report.Report{}, fmt.Errorf("agy usage: status %q", resp.Status)
+		return report.Report{}, fmt.Errorf("status %q", resp.Status)
 	}
 
 	var windows []report.Window
