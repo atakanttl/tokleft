@@ -65,7 +65,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("unknown flag exits 2", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"--bogus"}, &out, &errBuf, providers, false, func() time.Time { return now })
+		code := run([]string{"--bogus"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 2 {
 			t.Fatalf("got exit %d, want 2", code)
 		}
@@ -76,7 +76,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("unknown provider exits 2", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"cursor"}, &out, &errBuf, providers, false, func() time.Time { return now })
+		code := run([]string{"cursor"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 2 {
 			t.Fatalf("got exit %d, want 2", code)
 		}
@@ -87,7 +87,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("skips undetected when none named", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"--line"}, &out, &errBuf, providers, false, func() time.Time { return now })
+		code := run([]string{"--line"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 0 {
 			t.Fatalf("got exit %d, want 0 (stderr: %s)", code, errBuf.String())
 		}
@@ -99,7 +99,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("named undetected provider renders error row and exits 1", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"claude", "go"}, &out, &errBuf, providers, false, func() time.Time { return now })
+		code := run([]string{"claude", "go"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -113,7 +113,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("debug redacts secrets to stderr", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"--debug", "--json", "agy"}, &out, &errBuf, providers, false, func() time.Time { return now })
+		code := run([]string{"--debug", "--json", "agy"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 0 {
 			t.Fatalf("got exit %d, want 0", code)
 		}
@@ -144,7 +144,8 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 			},
 		}
 		var out, errBuf bytes.Buffer
-		code := run([]string{"--timeout", "20ms", "--line"}, &out, &errBuf, slow, false, func() time.Time { return now })
+		cacheDir := t.TempDir()
+		code := run([]string{"--timeout", "20ms", "--line"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -155,7 +156,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		// Table mode should show friendly timeout message.
 		out.Reset()
 		errBuf.Reset()
-		code = run([]string{"--timeout", "20ms"}, &out, &errBuf, slow, false, func() time.Time { return now })
+		code = run([]string{"--timeout", "20ms"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -175,7 +176,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 			},
 		}
 		var out, errBuf bytes.Buffer
-		code := run(nil, &out, &errBuf, prefixed, false, func() time.Time { return now })
+		code := run(nil, &out, &errBuf, prefixed, false, func() time.Time { return now }, t.TempDir())
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -204,14 +205,14 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 		// TTY with color enabled
 		var out1, err1 bytes.Buffer
-		run([]string{"--line"}, &out1, &err1, redProv, true, func() time.Time { return now })
+		run([]string{"--line"}, &out1, &err1, redProv, true, func() time.Time { return now }, t.TempDir())
 		if !strings.Contains(out1.String(), "\033[31m") {
 			t.Errorf("expected ANSI red on TTY, got %q", out1.String())
 		}
 
 		// --no-color disables color even on TTY
 		var out2, err2 bytes.Buffer
-		run([]string{"--line", "--no-color"}, &out2, &err2, redProv, true, func() time.Time { return now })
+		run([]string{"--line", "--no-color"}, &out2, &err2, redProv, true, func() time.Time { return now }, t.TempDir())
 		if strings.Contains(out2.String(), "\033[") {
 			t.Errorf("did not expect ANSI with --no-color, got %q", out2.String())
 		}
@@ -219,7 +220,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		// NO_COLOR disables color even on TTY
 		t.Setenv("NO_COLOR", "1")
 		var out3, err3 bytes.Buffer
-		run([]string{"--line"}, &out3, &err3, redProv, true, func() time.Time { return now })
+		run([]string{"--line"}, &out3, &err3, redProv, true, func() time.Time { return now }, t.TempDir())
 		if strings.Contains(out3.String(), "\033[") {
 			t.Errorf("did not expect ANSI with NO_COLOR, got %q", out3.String())
 		}
@@ -227,12 +228,107 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 
 	t.Run("help and version", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		if code := run([]string{"--version"}, &out, &errBuf, providers, false, func() time.Time { return now }); code != 0 || !strings.Contains(out.String(), "tokleft ") {
+		cacheDir := t.TempDir()
+		if code := run([]string{"--version"}, &out, &errBuf, providers, false, func() time.Time { return now }, cacheDir); code != 0 || !strings.Contains(out.String(), "tokleft ") {
 			t.Errorf("unexpected --version result: code=%d out=%q", code, out.String())
 		}
 		out.Reset()
-		if code := run([]string{"--help"}, &out, &errBuf, providers, false, func() time.Time { return now }); code != 0 || !strings.Contains(out.String(), "Usage:") {
+		if code := run([]string{"--help"}, &out, &errBuf, providers, false, func() time.Time { return now }, cacheDir); code != 0 || !strings.Contains(out.String(), "Usage:") {
 			t.Errorf("unexpected --help result: code=%d out=%q", code, out.String())
 		}
 	})
+}
+
+func TestCachingAndMaxAge(t *testing.T) {
+	now := fixedNow()
+	nowFn := func() time.Time { return now }
+	cacheDir := t.TempDir()
+
+	calls := 0
+	shouldFail := false
+	resetAt := now.Add(10 * time.Minute)
+
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "claude",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				calls++
+				if shouldFail {
+					return report.Report{}, errors.New("network down")
+				}
+				return report.Report{
+					Provider:  "claude",
+					Source:    report.SourceLive,
+					FetchedAt: now,
+					Windows:   []report.Window{report.NewWindow("", report.Kind5h, 40, &resetAt, false)},
+				}, nil
+			},
+		},
+	}
+
+	// 1. Default (--max-age 0) does live fetch and writes cache.
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--json"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 0 {
+		t.Fatalf("run 1 exit %d", code)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+
+	// 2. Within --max-age 60s -> cache hit, Fetch not called.
+	now = now.Add(30 * time.Second)
+	out.Reset()
+	if code := run([]string{"--max-age", "60s", "--json"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 0 {
+		t.Fatalf("run 2 exit %d", code)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (should have hit cache)", calls)
+	}
+	var reps []report.Report
+	if err := json.Unmarshal(out.Bytes(), &reps); err != nil {
+		t.Fatal(err)
+	}
+	if reps[0].Source != report.SourceCache || reps[0].Stale {
+		t.Errorf("unexpected report on max-age hit: %+v", reps[0])
+	}
+
+	// 3. Past --max-age 60s and live fetch fails -> stale fallback (<24h), exits 0.
+	now = now.Add(15 * time.Minute) // past resetAt too!
+	shouldFail = true
+	out.Reset()
+	if code := run([]string{"--max-age=60s", "--json"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 0 {
+		t.Fatalf("run 3 (stale fallback) exit %d, want 0", code)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	reps = nil
+	if err := json.Unmarshal(out.Bytes(), &reps); err != nil {
+		t.Fatal(err)
+	}
+	if !reps[0].Stale || reps[0].Source != report.SourceCache || reps[0].Error != "" {
+		t.Errorf("expected stale cache fallback, got: %+v", reps[0])
+	}
+	if !reps[0].FetchedAt.Equal(fixedNow()) {
+		t.Errorf("FetchedAt = %v, want %v", reps[0].FetchedAt, fixedNow())
+	}
+	// Past-reset window should be normalized to 100% left.
+	if reps[0].Windows[0].LeftPct != 100 || reps[0].Windows[0].ResetsAt != nil {
+		t.Errorf("expected normalized window, got: %+v", reps[0].Windows[0])
+	}
+
+	// 4. Past 24h and live fetch fails -> error, exits 1.
+	now = fixedNow().Add(25 * time.Hour)
+	out.Reset()
+	if code := run([]string{"--json"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 1 {
+		t.Fatalf("run 4 (expired stale) exit %d, want 1", code)
+	}
+
+	// 5. Invalid --max-age exits 2.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--max-age", "-5s"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 2 {
+		t.Fatalf("invalid --max-age exit %d, want 2", code)
+	}
 }

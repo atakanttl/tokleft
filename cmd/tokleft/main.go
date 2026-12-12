@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakanttl/tokleft/internal/cache"
 	"github.com/atakanttl/tokleft/internal/provider/agy"
 	"github.com/atakanttl/tokleft/internal/provider/claude"
 	"github.com/atakanttl/tokleft/internal/provider/codex"
@@ -35,6 +36,7 @@ Flags:
   --line               Output one-line summary (5h and weekly)
   -v, --verbose        Show every window without collapsing
   --timeout DURATION   Per-provider timeout (default 8s)
+  --max-age DURATION   Use cached result if written within DURATION (default 0)
   --no-color           Disable ANSI colors (also honors NO_COLOR)
   --debug              Print redacted raw provider responses to stderr
   --version            Print version and exit
@@ -49,6 +51,7 @@ func main() {
 		defaultProviders(),
 		isCharDevice(os.Stdout),
 		time.Now,
+		cache.DefaultDir(),
 	)
 	os.Exit(code)
 }
@@ -78,6 +81,7 @@ type cliOpts struct {
 	lineOut   bool
 	verbose   bool
 	timeout   time.Duration
+	maxAge    time.Duration
 	noColor   bool
 	debug     bool
 	showVer   bool
@@ -155,6 +159,19 @@ func parseArgs(args []string) (cliOpts, error) {
 					return opts, fmt.Errorf("invalid --timeout %q", val)
 				}
 				opts.timeout = d
+			case "--max-age":
+				if !hasEq {
+					if i+1 >= len(args) {
+						return opts, fmt.Errorf("flag --max-age requires a duration")
+					}
+					i++
+					val = args[i]
+				}
+				d, err := time.ParseDuration(val)
+				if err != nil || d < 0 {
+					return opts, fmt.Errorf("invalid --max-age %q", val)
+				}
+				opts.maxAge = d
 			default:
 				return opts, fmt.Errorf("unknown flag: %s", name)
 			}
@@ -182,7 +199,7 @@ func normalizeProvider(name string) (string, bool) {
 	}
 }
 
-func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider, isTTY bool, now func() time.Time) int {
+func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider, isTTY bool, now func() time.Time, cacheDir string) int {
 	opts, err := parseArgs(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "tokleft: %v\n", err)
@@ -232,25 +249,57 @@ func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider
 		defer func() { report.DebugHook = nil }()
 	}
 
+	store := cache.New(cacheDir, now)
+
 	reports := make([]report.Report, len(selected))
 	var wg sync.WaitGroup
 	for i, p := range selected {
 		wg.Add(1)
 		go func(idx int, prov report.Provider) {
 			defer wg.Done()
+
+			if opts.maxAge > 0 {
+				if cached, ok := store.Get(prov.ID(), opts.maxAge); ok {
+					if cached.Provider == "" {
+						cached.Provider = prov.ID()
+					}
+					reports[idx] = cached
+					return
+				}
+			}
+
 			ctx, cancel := context.WithTimeout(context.Background(), opts.timeout)
 			defer cancel()
 
 			rep, fetchErr := prov.Fetch(ctx)
-			if fetchErr != nil {
-				rep = report.Report{
-					Provider:  prov.ID(),
-					Error:     formatFetchError(prov.ID(), fetchErr, ctx.Err(), opts.timeout),
-					FetchedAt: now(),
+			if fetchErr != nil || rep.Error != "" {
+				if stale, ok := store.GetStale(prov.ID(), cache.DefaultStaleMaxAge); ok {
+					if stale.Provider == "" {
+						stale.Provider = prov.ID()
+					}
+					reports[idx] = stale
+					return
 				}
-			} else if rep.Provider == "" {
+				if fetchErr != nil {
+					rep = report.Report{
+						Provider:  prov.ID(),
+						Error:     formatFetchError(prov.ID(), fetchErr, ctx.Err(), opts.timeout),
+						FetchedAt: now(),
+					}
+				} else if rep.Provider == "" {
+					rep.Provider = prov.ID()
+				}
+				reports[idx] = rep
+				return
+			}
+
+			if rep.Provider == "" {
 				rep.Provider = prov.ID()
 			}
+			if rep.FetchedAt.IsZero() {
+				rep.FetchedAt = now()
+			}
+			_ = store.Put(prov.ID(), rep)
 			reports[idx] = rep
 		}(i, p)
 	}

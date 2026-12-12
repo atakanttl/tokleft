@@ -71,6 +71,7 @@ tokleft [PROVIDER...]        # default: all four; e.g. `tokleft codex claude`
   --line                     # one line, 5h and weekly % left per tool (see below)
   -v, --verbose              # show every window, without collapsing (see §4.1)
   --timeout DURATION         # per-provider timeout (default 8s)
+  --max-age DURATION         # use cached result if written within DURATION (default 0)
   --no-color                 # also honored: NO_COLOR env var, non-TTY stdout
   --debug                    # print raw (redacted) provider responses to stderr
   --version, --help
@@ -125,6 +126,15 @@ type Provider interface {
 ```
 
 Each provider has a **primary source** (live and authoritative) and, where possible, a **fallback source** (local and possibly stale). If the primary fails, the fallback is used and the report is marked `stale`.
+
+### 5.1 Result caching
+
+- **Location:** `$XDG_CACHE_HOME/tokleft/<provider-id>.json` (default `~/.cache/tokleft/`), directory `0700`, file `0600`, written atomically via temp file + rename.
+- **Format:** `{"cached_at": "<RFC3339>", "report": <Report>}`. Reports contain no secrets.
+- **Writes:** every successful live fetch (`Error == ""`) writes the cache, regardless of `--max-age`.
+- **Hits (`--max-age DURATION`):** if a provider's cache entry was written within `DURATION`, it is returned with `Source: "cache"` and the live fetch is skipped.
+- **Stale fallback:** if a live fetch fails (including timeout) and a cache entry younger than 24h exists, it is returned instead with `Stale: true`, `Source: "cache"`, the original `FetchedAt`, and `Error: ""` (exits 0).
+- **Normalization & resilience:** when loading any cached report, windows whose `ResetsAt` is in the past are normalized to `UsedPct: 0`, `LeftPct: 100`, `ResetsAt: nil`, `Limited: false`. Corrupt or unreadable cache files are ignored (treated as a miss).
 
 ## 6. Normalized data model
 
@@ -360,7 +370,6 @@ Edge cases:
 
 ## 12. Later (not v1)
 
-- `--max-age 60s` result cache in `$XDG_CACHE_HOME/tokleft/` (results only, no secrets) to make statusline/tmux use cheap.
 - `--watch` mode that re-renders every N seconds.
 - Showing Claude's `seven_day_breakdown` (Claude Code vs chat share).
 
