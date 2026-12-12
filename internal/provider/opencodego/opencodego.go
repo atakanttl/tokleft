@@ -51,7 +51,7 @@ func (provider) Fetch(ctx context.Context) (report.Report, error) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/usage", nil)
 	if err != nil {
-		return report.Report{}, fmt.Errorf("opencode-go: build request: %w", err)
+		return report.Report{}, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", userAgent)
@@ -61,13 +61,16 @@ func (provider) Fetch(ctx context.Context) (report.Report, error) {
 		if ctx.Err() != nil {
 			return report.Report{}, ctx.Err()
 		}
-		return report.Report{}, fmt.Errorf("opencode-go: request failed: %w", err)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return report.Report{}, err
+		}
+		return report.Report{}, errors.New("network error — could not reach opencode.ai")
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
-		return report.Report{}, fmt.Errorf("opencode-go: read response: %w", err)
+		return report.Report{}, fmt.Errorf("read response: %w", err)
 	}
 	report.Debug("opencode-go", "usage", body)
 
@@ -78,12 +81,12 @@ func (provider) Fetch(ctx context.Context) (report.Report, error) {
 		return report.Report{}, parseForbiddenError(body)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return report.Report{}, fmt.Errorf("opencode-go API returned HTTP %d", resp.StatusCode)
+		return report.Report{}, fmt.Errorf("API returned HTTP %d", resp.StatusCode)
 	}
 
 	var parsed usageResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return report.Report{}, fmt.Errorf("opencode-go: invalid JSON: %w", err)
+		return report.Report{}, fmt.Errorf("invalid JSON: %w", err)
 	}
 
 	var windows []report.Window
