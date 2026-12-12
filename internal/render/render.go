@@ -165,13 +165,37 @@ func isTighter(cand, best report.Window) bool {
 }
 
 func expandWindows(windows []report.Window) []displayWindow {
-	out := make([]displayWindow, 0, len(windows))
+	if len(windows) == 0 {
+		return nil
+	}
+
+	type groupBucket struct {
+		ws []report.Window
+	}
+	var groups []groupBucket
+	idxByGroup := make(map[string]int)
+
 	for _, w := range windows {
-		label := w.Kind
-		if w.Group != "" {
-			label = fmt.Sprintf("%s · %s", w.Group, w.Kind)
+		if idx, ok := idxByGroup[w.Group]; ok {
+			groups[idx].ws = append(groups[idx].ws, w)
+		} else {
+			idxByGroup[w.Group] = len(groups)
+			groups = append(groups, groupBucket{ws: []report.Window{w}})
 		}
-		out = append(out, displayWindow{label: label, window: w})
+	}
+
+	out := make([]displayWindow, 0, len(windows))
+	for _, g := range groups {
+		sort.SliceStable(g.ws, func(i, j int) bool {
+			return kindRank(g.ws[i].Kind) < kindRank(g.ws[j].Kind)
+		})
+		for _, w := range g.ws {
+			label := w.Kind
+			if w.Group != "" {
+				label = fmt.Sprintf("%s · %s", w.Group, w.Kind)
+			}
+			out = append(out, displayWindow{label: label, window: w})
+		}
 	}
 	return out
 }

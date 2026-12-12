@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -244,7 +245,7 @@ func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider
 			if fetchErr != nil {
 				rep = report.Report{
 					Provider:  prov.ID(),
-					Error:     fetchErr.Error(),
+					Error:     formatFetchError(prov.ID(), fetchErr, ctx.Err(), opts.timeout),
 					FetchedAt: now(),
 				}
 			} else if rep.Provider == "" {
@@ -286,4 +287,11 @@ func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider
 		return 1
 	}
 	return 0
+}
+
+func formatFetchError(providerID string, err error, ctxErr error, timeout time.Duration) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctxErr, context.DeadlineExceeded) {
+		return fmt.Sprintf("timed out after %s", timeout)
+	}
+	return strings.TrimPrefix(err.Error(), providerID+": ")
 }

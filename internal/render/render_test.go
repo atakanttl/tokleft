@@ -115,6 +115,47 @@ func TestRenderTableVerboseGolden(t *testing.T) {
 	}
 }
 
+func TestRenderTableVerboseOrdersKindsWithinGroup(t *testing.T) {
+	now := fixedNow()
+	// agy returns weekly before 5h; -v should order 5h, weekly, monthly within each group,
+	// while preserving the provider's group order (Claude/GPT first, then Gemini).
+	agyOutOfOrder := []report.Report{
+		{
+			Provider: "agy",
+			Source:   report.SourceLive,
+			Windows: []report.Window{
+				report.NewWindow("Claude/GPT", report.KindMonthly, 10, nil, false),
+				report.NewWindow("Claude/GPT", report.KindWeekly, 20, nil, false),
+				report.NewWindow("Claude/GPT", report.Kind5h, 0, nil, false),
+				report.NewWindow("Gemini", report.KindWeekly, 65, report.TimePtr(now.Add(7*time.Hour+19*time.Minute)), false),
+				report.NewWindow("Gemini", report.Kind5h, 0, nil, false),
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := Render(&buf, agyOutOfOrder, Options{
+		Mode:    ModeTable,
+		Verbose: true,
+		Now:     func() time.Time { return now },
+	}); err != nil {
+		t.Fatalf("Render error: %v", err)
+	}
+
+	want := strings.Join([]string{
+		"TOOL         WINDOW                LEFT              RESETS",
+		"agy          Claude/GPT · 5h       ██████████ 100%   —",
+		"             Claude/GPT · weekly   ████████··  80%   —",
+		"             Claude/GPT · monthly  █████████·  90%   —",
+		"             Gemini · 5h           ██████████ 100%   —",
+		"             Gemini · weekly       ███▌······  35%   in 7h 19m",
+		"",
+	}, "\n")
+
+	if buf.String() != want {
+		t.Fatalf("verbose kind order mismatch:\ngot:\n%s\nwant:\n%s", buf.String(), want)
+	}
+}
+
 func TestRenderTableStaleAndError(t *testing.T) {
 	now := fixedNow()
 	reports := []report.Report{
