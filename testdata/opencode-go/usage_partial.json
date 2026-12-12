@@ -1,0 +1,13 @@
+{
+  "usage": {
+    "rolling": {
+      "status": "ok"
+    },
+    "weekly": null,
+    "monthly": {
+      "status": "ok",
+      "percent": 12,
+      "resetsAt": "not-a-date"
+    }
+  }
+}

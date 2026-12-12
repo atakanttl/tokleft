@@ -1,0 +1,25 @@
+{
+  "status": "SUCCESS",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Custom Alpha Models",
+          "buckets": [
+            {
+              "id": "missing-frac",
+              "window": "5h"
+            },
+            {
+              "id": "bad-reset",
+              "window": "weekly",
+              "remaining_fraction": 0.5,
+              "reset_time": "not-a-timestamp"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
