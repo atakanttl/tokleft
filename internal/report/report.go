@@ -82,3 +82,17 @@ func KindFromMinutes(mins int) string {
 
 // TimePtr is a small helper for optional times.
 func TimePtr(t time.Time) *time.Time { return &t }
+
+// DebugHook, when non-nil, receives raw provider responses for --debug.
+// Providers call Debug(...) after each raw response (HTTP body, subprocess
+// stdout, cache file excerpt). cmd/tokleft installs a hook that redacts
+// secrets (internal/redact) and prints to stderr. Providers must still never
+// pass request headers or tokens here.
+var DebugHook func(provider, label string, raw []byte)
+
+// Debug forwards raw data to DebugHook if set.
+func Debug(provider, label string, raw []byte) {
+	if DebugHook != nil {
+		DebugHook(provider, label, raw)
+	}
+}
