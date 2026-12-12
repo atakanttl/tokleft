@@ -1,0 +1,45 @@
+{
+  "id": 2,
+  "result": {
+    "rateLimits": null,
+    "rateLimitsByLimitId": {
+      "codex": {
+        "limitId": "codex",
+        "limitName": null,
+        "primary": {
+          "usedPercent": 100,
+          "windowDurationMins": 300,
+          "resetsAt": 1797125791
+        },
+        "secondary": {
+          "usedPercent": 45,
+          "windowDurationMins": 10080,
+          "resetsAt": 1797674090
+        },
+        "credits": {
+          "hasCredits": true,
+          "unlimited": false,
+          "balance": "12.50"
+        },
+        "planType": "pro",
+        "rateLimitReachedType": "primary_window"
+      },
+      "codex_research": {
+        "limitId": "codex_research",
+        "limitName": "Deep Research",
+        "primary": {
+          "usedPercent": 0,
+          "windowDurationMins": 300,
+          "resetsAt": null
+        },
+        "secondary": null,
+        "credits": null,
+        "planType": "pro",
+        "rateLimitReachedType": null
+      }
+    },
+    "rateLimitResetCredits": {
+      "availableCount": 2
+    }
+  }
+}
