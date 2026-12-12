@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atakanttl/tokleft/internal/report"
@@ -162,12 +163,15 @@ func fetchAppServer(ctx context.Context, codexBin string, now time.Time) (report
 		return report.Report{}, fmt.Errorf("codex app-server start: %w", err)
 	}
 
+	var cleanupOnce sync.Once
 	cleanup := func() {
-		_ = stdin.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
+		cleanupOnce.Do(func() {
+			_ = stdin.Close()
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			_ = cmd.Wait()
+		})
 	}
 	defer cleanup()
 
@@ -204,6 +208,7 @@ func fetchAppServer(ctx context.Context, codexBin string, now time.Time) (report
 				return report.Report{}, fmt.Errorf("codex app-server timed out: %w", ctx.Err())
 			}
 			if err == io.EOF {
+				cleanup()
 				errMsg := strings.TrimSpace(stderr.String())
 				if errMsg != "" {
 					return report.Report{}, fmt.Errorf("codex app-server exited: %s", errMsg)
