@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakanttl/tokleft/internal/bin"
 	"github.com/atakanttl/tokleft/internal/report"
 )
 
@@ -34,7 +35,7 @@ func (provider) Detect() bool {
 	if strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")) != "" {
 		return true
 	}
-	_, err := exec.LookPath("opencode")
+	_, err := bin.Find("opencode")
 	return err == nil
 }
 
@@ -132,7 +133,11 @@ func resolveToken(ctx context.Context) (string, error) {
 		return key, nil
 	}
 
-	cmd := exec.CommandContext(ctx, "opencode", "auth", "export")
+	opencodeBin, err := bin.Find("opencode")
+	if err != nil {
+		return "", errors.New("not signed in — install opencode and /connect OpenCode, or set OPENCODE_API_KEY")
+	}
+	cmd := exec.CommandContext(ctx, opencodeBin, "auth", "export")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

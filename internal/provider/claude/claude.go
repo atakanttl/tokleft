@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakanttl/tokleft/internal/bin"
 	"github.com/atakanttl/tokleft/internal/report"
 )
 
@@ -43,7 +44,7 @@ func (provider) Detect() bool {
 			return true
 		}
 	}
-	if _, err := exec.LookPath("claude"); err == nil {
+	if _, err := bin.Find("claude"); err == nil {
 		return true
 	}
 	return false

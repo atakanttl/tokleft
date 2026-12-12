@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakanttl/tokleft/internal/bin"
 	"github.com/atakanttl/tokleft/internal/report"
 )
 
@@ -22,12 +23,16 @@ func New() report.Provider { return provider{} }
 func (provider) ID() string { return "agy" }
 
 func (provider) Detect() bool {
-	_, err := exec.LookPath("agy")
+	_, err := bin.Find("agy")
 	return err == nil
 }
 
 func (provider) Fetch(ctx context.Context) (report.Report, error) {
-	cmd := exec.CommandContext(ctx, "agy", "usage", "--json")
+	agyBin, err := bin.Find("agy")
+	if err != nil {
+		return report.Report{}, errors.New("agy not found — install the Antigravity CLI")
+	}
+	cmd := exec.CommandContext(ctx, agyBin, "usage", "--json")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakanttl/tokleft/internal/bin"
 	"github.com/atakanttl/tokleft/internal/report"
 )
 
@@ -31,7 +32,7 @@ func New() report.Provider { return provider{} }
 func (provider) ID() string { return "codex" }
 
 func (provider) Detect() bool {
-	if _, err := exec.LookPath("codex"); err == nil {
+	if _, err := bin.Find("codex"); err == nil {
 		return true
 	}
 	return hasRolloutFile(codexHome())
@@ -40,7 +41,7 @@ func (provider) Detect() bool {
 func (provider) Fetch(ctx context.Context) (report.Report, error) {
 	now := time.Now().UTC()
 
-	codexBin, lookErr := exec.LookPath("codex")
+	codexBin, lookErr := bin.Find("codex")
 	if lookErr == nil {
 		rep, err := fetchAppServer(ctx, codexBin, now)
 		if err == nil {
