@@ -348,7 +348,7 @@ Edge cases:
 - **Concurrency:** one goroutine per provider and an `errgroup`-style fan-in. Each provider gets `context.WithTimeout(--timeout)`. Subprocesses use `exec.CommandContext` so they are killed on timeout.
 - **Testability seams:**
   - Every HTTP base URL can be overridden by an env var (`TOKLEFT_CLAUDE_URL`, `TOKLEFT_OPENCODE_URL`) so tests can point at `httptest`.
-  - Binaries are found via PATH, so tests put fake `agy`, `codex`, `opencode`, and `security` scripts on PATH.
+  - Binaries are found via PATH first, then each tool's standard install location (`internal/bin`: `~/.local/bin/{agy,claude,codex}`, `~/.claude/local/claude`, `~/.opencode/bin/opencode`). Callers like cron or other tools' subprocesses often run with a minimal PATH. Tests put fake `agy`, `codex`, `opencode`, and `security` scripts on PATH, and each provider package's `TestMain` points `HOME` at an empty temp dir so the fallbacks never find real binaries or credentials.
   - Home directories come from `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `$HOME`.
 - **Parsing:** tolerant decoding. Unknown fields are ignored and missing fields become nil or skipped windows. A schema change should degrade to "fewer rows", not a crash.
 
