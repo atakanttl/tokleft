@@ -151,6 +151,40 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		if out.String() != "codex err\n" {
 			t.Errorf("got %q, want %q", out.String(), "codex err\n")
 		}
+
+		// Table mode should show friendly timeout message.
+		out.Reset()
+		errBuf.Reset()
+		code = run([]string{"--timeout", "20ms"}, &out, &errBuf, slow, false, func() time.Time { return now })
+		if code != 1 {
+			t.Fatalf("got exit %d, want 1", code)
+		}
+		if !strings.Contains(out.String(), "codex        timed out after 20ms") {
+			t.Errorf("expected friendly timeout message, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("strips redundant provider prefix from error", func(t *testing.T) {
+		prefixed := []report.Provider{
+			fakeProvider{
+				id:       "opencode-go",
+				detected: true,
+				fetchFn: func(ctx context.Context) (report.Report, error) {
+					return report.Report{}, errors.New("opencode-go: request failed: connection refused")
+				},
+			},
+		}
+		var out, errBuf bytes.Buffer
+		code := run(nil, &out, &errBuf, prefixed, false, func() time.Time { return now })
+		if code != 1 {
+			t.Fatalf("got exit %d, want 1", code)
+		}
+		if !strings.Contains(out.String(), "opencode-go  request failed: connection refused") {
+			t.Errorf("expected stripped prefix, got:\n%s", out.String())
+		}
+		if strings.Contains(out.String(), "opencode-go: request failed") {
+			t.Errorf("redundant prefix still present in:\n%s", out.String())
+		}
 	})
 
 	t.Run("color disabled by NO_COLOR and --no-color", func(t *testing.T) {
