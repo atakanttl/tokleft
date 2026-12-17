@@ -6,7 +6,7 @@ How much quota is left in your coding agents, from one command.
 
 ```text
 $ tokleft
-agy 5h 100% wk 35% │ claude 5h 94% wk 49% │ codex 5h 65% wk 76% │ go 5h 100% wk 81%
+agy 5h 100% wk 35%(G) │ claude 5h 94% wk 49% │ codex 5h 65% wk 76% │ go 5h 100% wk 81%
 
 $ tokleft --table
 TOOL         WINDOW               LEFT              RESETS
@@ -49,16 +49,20 @@ Providers:
   agy, claude, codex, opencode-go (alias: go)
 
 Flags:
-  --table              Output full table with progress bars and reset times
-  --line               Output one-line summary (default)
-  --json               Output normalized JSON
-  -v, --verbose        Show full table with every window uncollapsed
-  --timeout DURATION   Per-provider timeout (default 8s)
-  --max-age DURATION   Use cached result if written within DURATION (default 0)
-  --no-color           Disable ANSI colors (also honors NO_COLOR)
-  --debug              Print redacted raw provider responses to stderr
-  --version            Print version and exit
-  -h, --help           Show this help and exit
+  --table                    Output full table with progress bars and reset times
+  --line                     Output one-line summary (default)
+  --json                     Output normalized JSON
+  -v, --verbose              Show full table with every window uncollapsed
+  --timeout DURATION         Per-provider timeout (default 8s)
+  --max-age DURATION         Use cached result if written within DURATION (default 0)
+  --swr, --stale-while-revalidate
+                             Return cached result immediately and refresh in background
+  --below PCT                Only show providers with a window below PCT% left (or limited)
+  --watch DURATION           Re-run every DURATION until interrupted
+  --no-color                 Disable ANSI colors (also honors NO_COLOR)
+  --debug                    Print redacted raw responses and timings to stderr
+  --version                  Print version and exit
+  -h, --help                 Show this help and exit
 ```
 
 With no providers named, `tokleft` checks every tool you have installed and silently skips the rest. All tools are queried in parallel.
@@ -66,28 +70,32 @@ With no providers named, `tokleft` checks every tool you have installed and sile
 ### Examples
 
 ```sh
-tokleft                    # one-line summary of everything installed
-tokleft --table            # full table with progress bars and reset times
-tokleft codex claude       # only these
-tokleft -v agy             # full table with every window, including agy's per-model-group limits
-tokleft --json             # full, uncollapsed data for scripts
+tokleft                         # one-line summary of everything installed
+tokleft --table                 # full table with progress bars and reset times
+tokleft --table --watch 30s     # live-updating table
+tokleft codex claude            # only these
+tokleft -v agy                  # full table with every window, including agy's per-model-group limits
+tokleft --below 25              # only print tools running low (<25% left or limited)
+tokleft --json                  # full, uncollapsed data for scripts
 ```
 
 ### Reading the output
 
 - **`—`**: the window hasn't started yet (no usage), so there's no reset time.
 - **Colors** are based on *used* %: yellow from 75%, red from 90% or when the limit is hit.
-- **Collapsing:** by default, each tool shows only its tightest window (least left) for each window type. agy's two model groups therefore become one 5h row and one weekly row, tagged with the group they came from. Use `-v` to see everything.
-- **`(cached 14m ago)`** / **`~49%`**: the live query failed, so this is the last known value.
-- In one-line mode (default), `!` marks a limit that has been reached when colors are off. A tool whose query failed shows `err`.
+- **Collapsing:** by default, each tool shows only its tightest window (least left) for each window type. agy's two model groups therefore become one 5h row and one weekly row, tagged with the group they came from (`weekly (Gemini)` in table mode, `35%(G)` in one-line mode). Use `-v` to see everything.
+- **`(cached 14m ago)`** / **`~49%`**: the live query failed (or `--swr` returned a cached value while refreshing), so this is the last known value.
+- In one-line mode (default), `!` marks a limit that has been reached when colors are off, low (<15%) or limited windows include a short reset countdown (e.g. `0%!(42m)`), and a failed tool shows `err`.
 
 ### Statuslines and scripts
 
-Calling `tokleft` takes about 2 s, mostly because `agy` is slow. For anything that runs it repeatedly, use the cache:
+Calling `tokleft` takes about 2 s, mostly because `agy` is slow. For statuslines, combine `--max-age` with `--swr` (`--stale-while-revalidate`) so every call returns instantly from cache and refreshes in the background when expired:
 
 ```sh
-tokleft --max-age 60s
+tokleft --max-age 60s --swr
 ```
+
+Per-provider lockfiles prevent concurrent invocations from spawning duplicate subprocesses.
 
 ### Exit codes
 
@@ -128,14 +136,21 @@ After every successful live fetch, `tokleft` saves the result to `$XDG_CACHE_HOM
 - `--debug` output is redacted (bearer tokens, JWTs, `sk-` keys and long secret-like strings are masked).
 - On macOS, the first Keychain read may trigger a prompt. "Always Allow" makes later reads silent.
 
-## Environment
+## Environment & Config
+
+Optional defaults can be set in `$XDG_CONFIG_HOME/tokleft/config` (default `~/.config/tokleft/config`) using `key = value` lines (`providers`, `format`, `max_age`, `timeout`), overridden by `TOKLEFT_*` env vars, overridden by CLI flags.
 
 | Variable | Effect |
 | -------- | ------ |
+| `TOKLEFT_PROVIDERS` | Default providers (comma or space separated) |
+| `TOKLEFT_FORMAT` | Default output format (`line`, `table`, or `json`) |
+| `TOKLEFT_MAX_AGE` | Default `--max-age` duration |
+| `TOKLEFT_TIMEOUT` | Default `--timeout` duration |
 | `OPENCODE_API_KEY` | Use this Go key instead of OpenCode's stored login |
 | `CLAUDE_CONFIG_DIR` | Where Claude Code keeps its config (default `~/.claude`) |
 | `CODEX_HOME` | Where Codex keeps its data (default `~/.codex`) |
 | `XDG_CACHE_HOME` | Cache location (default `~/.cache`) |
+| `XDG_CONFIG_HOME` | Config location (default `~/.config`) |
 | `NO_COLOR` | Disable colors |
 
 ## Development

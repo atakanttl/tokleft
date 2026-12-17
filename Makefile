@@ -1,7 +1,9 @@
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
 .PHONY: build install test vet clean
 
 build:
-	go build -o tokleft ./cmd/tokleft
+	go build -ldflags "-X main.version=$(VERSION)" -o tokleft ./cmd/tokleft
 
 install: build
 	mkdir -p $(HOME)/.local/bin

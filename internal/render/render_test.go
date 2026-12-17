@@ -256,10 +256,10 @@ func TestCollapseTieBreaks(t *testing.T) {
 func TestRenderLineGolden(t *testing.T) {
 	now := fixedNow()
 	var buf bytes.Buffer
-	if err := Render(&buf, sampleReports(now), Options{Mode: ModeLine}); err != nil {
+	if err := Render(&buf, sampleReports(now), Options{Mode: ModeLine, Now: func() time.Time { return now }}); err != nil {
 		t.Fatalf("Render error: %v", err)
 	}
-	want := "agy 5h 100% wk 35% │ claude 5h 97% wk 49% │ codex 5h 75% wk 78% │ go 5h 100% wk 81%\n"
+	want := "agy 5h 100% wk 35%(G) │ claude 5h 97% wk 49% │ codex 5h 75% wk 78% │ go 5h 100% wk 81%\n"
 	if buf.String() != want {
 		t.Fatalf("line mismatch:\ngot:  %q\nwant: %q", buf.String(), want)
 	}
@@ -273,6 +273,7 @@ func TestRenderLineEdgeCases(t *testing.T) {
 			Provider: "claude",
 			Stale:    true,
 			Windows: []report.Window{
+				report.NewWindow("", report.Kind5h, 90, report.TimePtr(now.Add(42*time.Minute)), false), // 10% left -> shows countdown
 				report.NewWindow("", report.KindWeekly, 51, nil, false),
 			},
 		},
@@ -285,23 +286,42 @@ func TestRenderLineEdgeCases(t *testing.T) {
 	}
 
 	var plain bytes.Buffer
-	if err := Render(&plain, reports, Options{Mode: ModeLine, Color: false}); err != nil {
+	if err := Render(&plain, reports, Options{Mode: ModeLine, Color: false, Now: func() time.Time { return now }}); err != nil {
 		t.Fatalf("Render error: %v", err)
 	}
-	wantPlain := "agy err │ claude 5h – wk ~49% │ codex 5h 0%! wk –\n"
+	wantPlain := "agy err │ claude 5h ~10%(42m) wk ~49% │ codex 5h 0%!(1h) wk –\n"
 	if plain.String() != wantPlain {
 		t.Fatalf("plain line mismatch:\ngot:  %q\nwant: %q", plain.String(), wantPlain)
 	}
 
 	var colored bytes.Buffer
-	if err := Render(&colored, reports, Options{Mode: ModeLine, Color: true}); err != nil {
+	if err := Render(&colored, reports, Options{Mode: ModeLine, Color: true, Now: func() time.Time { return now }}); err != nil {
 		t.Fatalf("Render error: %v", err)
 	}
-	if !strings.Contains(colored.String(), ansiRed+"0%"+ansiReset) {
-		t.Errorf("expected red 0%% in colored line, got %q", colored.String())
+	if !strings.Contains(colored.String(), ansiRed+"0%(1h)"+ansiReset) {
+		t.Errorf("expected red 0%%(1h) in colored line, got %q", colored.String())
 	}
 	if strings.Contains(colored.String(), "0%!") {
 		t.Errorf("did not expect ! suffix when color is enabled, got %q", colored.String())
+	}
+
+	// Combined group tag + low-quota reset countdown.
+	combo := []report.Report{
+		{
+			Provider: "agy",
+			Windows: []report.Window{
+				report.NewWindow("Gemini", report.KindWeekly, 95, report.TimePtr(now.Add(2*time.Hour+15*time.Minute)), false),
+				report.NewWindow("Claude/GPT", report.KindWeekly, 0, nil, false),
+			},
+		},
+	}
+	var comboBuf bytes.Buffer
+	if err := Render(&comboBuf, combo, Options{Mode: ModeLine, Now: func() time.Time { return now }}); err != nil {
+		t.Fatalf("Render error: %v", err)
+	}
+	wantCombo := "agy 5h – wk 5%(G,2h15m)\n"
+	if comboBuf.String() != wantCombo {
+		t.Fatalf("combo mismatch:\ngot:  %q\nwant: %q", comboBuf.String(), wantCombo)
 	}
 }
 

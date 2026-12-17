@@ -54,7 +54,7 @@ func Render(w io.Writer, reports []report.Report, opts Options) error {
 	case ModeJSON:
 		return renderJSON(w, sorted)
 	case ModeLine:
-		return renderLine(w, sorted, opts.Color)
+		return renderLine(w, sorted, opts.Color, now)
 	default:
 		return renderTable(w, sorted, opts.Verbose, opts.Color, now)
 	}
@@ -314,7 +314,7 @@ func renderTable(w io.Writer, reports []report.Report, verbose, color bool, now 
 	return err
 }
 
-func renderLine(w io.Writer, reports []report.Report, color bool) error {
+func renderLine(w io.Writer, reports []report.Report, color bool, now time.Time) error {
 	if len(reports) == 0 {
 		return nil
 	}
@@ -331,19 +331,19 @@ func renderLine(w io.Writer, reports []report.Report, color bool) error {
 		}
 
 		dws := collapseWindows(r.Windows)
-		var w5h, wWk *report.Window
+		var w5h, wWk *displayWindow
 		for i := range dws {
 			switch dws[i].window.Kind {
 			case report.Kind5h:
-				w5h = &dws[i].window
+				w5h = &dws[i]
 			case report.KindWeekly:
-				wWk = &dws[i].window
+				wWk = &dws[i]
 			}
 		}
 		parts = append(parts, fmt.Sprintf("%s 5h %s wk %s",
 			name,
-			formatLineVal(w5h, r.Stale, color),
-			formatLineVal(wWk, r.Stale, color),
+			formatLineVal(w5h, r.Stale, color, now),
+			formatLineVal(wWk, r.Stale, color, now),
 		))
 	}
 
@@ -351,21 +351,77 @@ func renderLine(w io.Writer, reports []report.Report, color bool) error {
 	return err
 }
 
-func formatLineVal(w *report.Window, stale, color bool) string {
-	if w == nil {
+func formatLineVal(dw *displayWindow, stale, color bool, now time.Time) string {
+	if dw == nil {
 		return "–"
 	}
+	w := dw.window
 	val := fmt.Sprintf("%d%%", int(math.Round(w.LeftPct)))
 	if stale {
 		val = "~" + val
 	}
+	if w.Limited && !color {
+		val += "!"
+	}
+
+	var meta []string
+	if dw.label != w.Kind && w.Group != "" {
+		if tag := shortGroupTag(w.Group); tag != "" {
+			meta = append(meta, tag)
+		}
+	}
+	if (w.Limited || w.LeftPct < 15) && w.ResetsAt != nil {
+		meta = append(meta, formatShortReset(w.ResetsAt, now))
+	}
+	if len(meta) > 0 {
+		val += "(" + strings.Join(meta, ",") + ")"
+	}
+
 	if w.Limited {
 		if color {
 			return ansiRed + val + ansiReset
 		}
-		return val + "!"
+		return val
 	}
-	return colorize(val, windowColor(*w), color)
+	return colorize(val, windowColor(w), color)
+}
+
+func shortGroupTag(group string) string {
+	r, _ := utf8.DecodeRuneInString(strings.TrimSpace(group))
+	if r == utf8.RuneError {
+		return ""
+	}
+	return strings.ToUpper(string(r))
+}
+
+func formatShortReset(resetsAt *time.Time, now time.Time) string {
+	if resetsAt == nil {
+		return ""
+	}
+	d := resetsAt.Sub(now)
+	if d <= 0 {
+		return "now"
+	}
+	if d < time.Minute {
+		return "<1m"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		h := int(d.Hours())
+		m := int(d.Minutes()) % 60
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh%dm", h, m)
+	}
+	days := int(d.Hours()) / 24
+	hours := int(d.Hours()) % 24
+	if hours == 0 {
+		return fmt.Sprintf("%dd", days)
+	}
+	return fmt.Sprintf("%dd%dh", days, hours)
 }
 
 func renderBar(leftPct float64) string {

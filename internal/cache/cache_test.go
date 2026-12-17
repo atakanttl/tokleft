@@ -1,7 +1,9 @@
 package cache
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -198,4 +200,29 @@ func TestDefaultDir(t *testing.T) {
 	if got := DefaultDir(); got != filepath.Join("/tmp/custom-home", ".cache", "tokleft") {
 		t.Errorf("DefaultDir() = %q, want /tmp/custom-home/.cache/tokleft", got)
 	}
+}
+
+func TestLockContentionAndCancel(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, time.Now)
+
+	unlock1, err := s.Lock(context.Background(), "agy")
+	if err != nil {
+		t.Fatalf("first Lock failed: %v", err)
+	}
+
+	// Second lock with short timeout should fail with DeadlineExceeded.
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if _, err := s.Lock(ctx, "agy"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded while locked, got %v", err)
+	}
+
+	// Unlock first, then second lock should succeed.
+	unlock1()
+	unlock2, err := s.Lock(context.Background(), "agy")
+	if err != nil {
+		t.Fatalf("Lock after unlock failed: %v", err)
+	}
+	unlock2()
 }

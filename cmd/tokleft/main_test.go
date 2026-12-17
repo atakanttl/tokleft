@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -371,5 +374,282 @@ func TestCachingAndMaxAge(t *testing.T) {
 	errBuf.Reset()
 	if code := run([]string{"--max-age", "-5s"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 2 {
 		t.Fatalf("invalid --max-age exit %d, want 2", code)
+	}
+}
+
+func TestStaleProviderFallbackNotCachedAsFresh(t *testing.T) {
+	now := fixedNow()
+	nowFn := func() time.Time { return now }
+	cacheDir := t.TempDir()
+
+	calls := 0
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "claude",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				calls++
+				return report.Report{
+					Provider:  "claude",
+					Source:    report.SourceCache,
+					Stale:     true,
+					FetchedAt: now.Add(-10 * time.Minute),
+					Windows:   []report.Window{report.NewWindow("", report.Kind5h, 30, nil, false)},
+				}, nil
+			},
+		},
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--max-age", "60s"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 0 {
+		t.Fatalf("run 1 exit %d", code)
+	}
+	// Second run within 60s must still call Fetch because the first result was a stale fallback.
+	now = now.Add(10 * time.Second)
+	out.Reset()
+	if code := run([]string{"--max-age", "60s"}, &out, &errBuf, providers, false, nowFn, cacheDir); code != 0 {
+		t.Fatalf("run 2 exit %d", code)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (stale fallback must not be cached as fresh)", calls)
+	}
+}
+
+func TestSWRAndBackgroundRefresh(t *testing.T) {
+	now := fixedNow()
+	nowFn := func() time.Time { return now }
+	cacheDir := t.TempDir()
+
+	calls := 0
+	usedPct := 20.0
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "agy",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				calls++
+				return report.Report{
+					Provider:  "agy",
+					Source:    report.SourceLive,
+					FetchedAt: now,
+					Windows:   []report.Window{report.NewWindow("", report.Kind5h, usedPct, nil, false)},
+				}, nil
+			},
+		},
+	}
+
+	var refreshed []string
+	bgHook := func(_ time.Duration, ids []string) {
+		refreshed = append(refreshed, ids...)
+	}
+
+	// 1. Cold cache with --swr -> fetches live synchronously, no bg refresh.
+	var out, errBuf bytes.Buffer
+	code := runWithEnv(context.Background(), runEnv{
+		args:      []string{"--swr", "--max-age", "60s"},
+		stdout:    &out,
+		stderr:    &errBuf,
+		providers: providers,
+		now:       nowFn,
+		cacheDir:  cacheDir,
+		bgRefresh: bgHook,
+	})
+	if code != 0 || calls != 1 || len(refreshed) != 0 {
+		t.Fatalf("cold swr: code=%d calls=%d refreshed=%v", code, calls, refreshed)
+	}
+
+	// 2. Expired cache with --swr -> returns stale immediately without calling Fetch, triggers bg refresh.
+	now = now.Add(2 * time.Minute)
+	out.Reset()
+	code = runWithEnv(context.Background(), runEnv{
+		args:      []string{"--swr", "--max-age", "60s"},
+		stdout:    &out,
+		stderr:    &errBuf,
+		providers: providers,
+		now:       nowFn,
+		cacheDir:  cacheDir,
+		bgRefresh: bgHook,
+	})
+	if code != 0 {
+		t.Fatalf("expired swr exit %d", code)
+	}
+	if calls != 1 {
+		t.Fatalf("expired swr should not call Fetch synchronously, calls=%d", calls)
+	}
+	if !reflect.DeepEqual(refreshed, []string{"agy"}) {
+		t.Fatalf("refreshed = %v, want [agy]", refreshed)
+	}
+	if !strings.Contains(out.String(), "~80%") {
+		t.Errorf("expected stale ~80%% output, got %q", out.String())
+	}
+
+	// 3. --bg-refresh updates cache silently without printing anything.
+	usedPct = 50.0
+	out.Reset()
+	code = runWithEnv(context.Background(), runEnv{
+		args:      []string{"--bg-refresh", "agy"},
+		stdout:    &out,
+		stderr:    &errBuf,
+		providers: providers,
+		now:       nowFn,
+		cacheDir:  cacheDir,
+	})
+	if code != 0 || calls != 2 || out.Len() != 0 {
+		t.Fatalf("bg-refresh: code=%d calls=%d out=%q", code, calls, out.String())
+	}
+
+	// 4. Next --max-age 60s call sees the refreshed 50% value from cache.
+	out.Reset()
+	code = run([]string{"--max-age", "60s"}, &out, &errBuf, providers, false, nowFn, cacheDir)
+	if code != 0 || calls != 2 || !strings.Contains(out.String(), "50%") {
+		t.Fatalf("post-refresh: code=%d calls=%d out=%q", code, calls, out.String())
+	}
+}
+
+func TestBelowFilter(t *testing.T) {
+	now := fixedNow()
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "agy",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				return report.Report{
+					Provider: "agy",
+					Windows:  []report.Window{report.NewWindow("", report.Kind5h, 10, nil, false)}, // 90% left
+				}, nil
+			},
+		},
+		fakeProvider{
+			id:       "claude",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				return report.Report{
+					Provider: "claude",
+					Windows:  []report.Window{report.NewWindow("", report.Kind5h, 85, nil, false)}, // 15% left
+				}, nil
+			},
+		},
+	}
+
+	var out, errBuf bytes.Buffer
+	code := run([]string{"--below", "25"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if out.String() != "claude 5h 15% wk –\n" {
+		t.Fatalf("got %q, want only claude", out.String())
+	}
+
+	// When all providers are above threshold, output is empty and exit is 0.
+	out.Reset()
+	code = run([]string{"--below", "10"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+	if code != 0 || out.Len() != 0 {
+		t.Fatalf("expected empty output and exit 0, got code=%d out=%q", code, out.String())
+	}
+}
+
+func TestWatchAndDebugTiming(t *testing.T) {
+	now := fixedNow()
+	calls := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "agy",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				calls++
+				if calls >= 2 {
+					cancel()
+				}
+				return report.Report{
+					Provider: "agy",
+					Windows:  []report.Window{report.NewWindow("", report.Kind5h, 10, nil, false)},
+				}, nil
+			},
+		},
+	}
+
+	var out, errBuf bytes.Buffer
+	code := runWithEnv(ctx, runEnv{
+		args:      []string{"--watch", "10ms", "--debug"},
+		stdout:    &out,
+		stderr:    &errBuf,
+		providers: providers,
+		now:       func() time.Time { return now },
+		cacheDir:  t.TempDir(),
+	})
+	if code != 0 {
+		t.Fatalf("watch exit %d", code)
+	}
+	if calls < 2 {
+		t.Fatalf("expected at least 2 watch ticks, got %d", calls)
+	}
+	if !strings.Contains(errBuf.String(), "[debug] agy (timing):") {
+		t.Errorf("expected timing debug output, got %q", errBuf.String())
+	}
+}
+
+func TestConfigDefaultsAndCLIOverride(t *testing.T) {
+	now := fixedNow()
+	cfgPath := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(cfgPath, []byte("format = table\nproviders = agy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	providers := []report.Provider{
+		fakeProvider{
+			id:       "agy",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				return report.Report{
+					Provider: "agy",
+					Windows:  []report.Window{report.NewWindow("", report.Kind5h, 10, nil, false)},
+				}, nil
+			},
+		},
+		fakeProvider{
+			id:       "claude",
+			detected: true,
+			fetchFn: func(ctx context.Context) (report.Report, error) {
+				return report.Report{
+					Provider: "claude",
+					Windows:  []report.Window{report.NewWindow("", report.Kind5h, 20, nil, false)},
+				}, nil
+			},
+		},
+	}
+
+	// Config selects table format and only agy.
+	var out, errBuf bytes.Buffer
+	code := runWithEnv(context.Background(), runEnv{
+		stdout:     &out,
+		stderr:     &errBuf,
+		providers:  providers,
+		now:        func() time.Time { return now },
+		cacheDir:   t.TempDir(),
+		configPath: cfgPath,
+	})
+	if code != 0 {
+		t.Fatalf("exit %d (stderr: %s)", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "TOOL") || !strings.Contains(out.String(), "agy") || strings.Contains(out.String(), "claude") {
+		t.Errorf("unexpected config-driven output:\n%s", out.String())
+	}
+
+	// CLI flags override config format and providers.
+	out.Reset()
+	code = runWithEnv(context.Background(), runEnv{
+		args:       []string{"--line", "claude"},
+		stdout:     &out,
+		stderr:     &errBuf,
+		providers:  providers,
+		now:        func() time.Time { return now },
+		cacheDir:   t.TempDir(),
+		configPath: cfgPath,
+	})
+	if code != 0 || out.String() != "claude 5h 80% wk –\n" {
+		t.Fatalf("CLI override failed: code=%d out=%q", code, out.String())
 	}
 }
