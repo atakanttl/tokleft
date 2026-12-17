@@ -32,9 +32,10 @@ Providers:
   agy, claude, codex, opencode-go (alias: go)
 
 Flags:
+  --table              Output full table with progress bars and reset times
+  --line               Output one-line summary (default)
   --json               Output normalized JSON
-  --line               Output one-line summary (5h and weekly)
-  -v, --verbose        Show every window without collapsing
+  -v, --verbose        Show full table with every window uncollapsed
   --timeout DURATION   Per-provider timeout (default 8s)
   --max-age DURATION   Use cached result if written within DURATION (default 0)
   --no-color           Disable ANSI colors (also honors NO_COLOR)
@@ -78,6 +79,7 @@ func isCharDevice(f *os.File) bool {
 
 type cliOpts struct {
 	jsonOut   bool
+	tableOut  bool
 	lineOut   bool
 	verbose   bool
 	timeout   time.Duration
@@ -116,6 +118,11 @@ func parseArgs(args []string) (cliOpts, error) {
 					return opts, fmt.Errorf("flag %s does not take a value", name)
 				}
 				opts.jsonOut = true
+			case "--table":
+				if hasEq {
+					return opts, fmt.Errorf("flag %s does not take a value", name)
+				}
+				opts.tableOut = true
 			case "--line":
 				if hasEq {
 					return opts, fmt.Errorf("flag %s does not take a value", name)
@@ -313,11 +320,13 @@ func run(args []string, stdout, stderr io.Writer, allProviders []report.Provider
 		}
 	}
 
-	mode := render.ModeTable
+	mode := render.ModeLine
 	if opts.jsonOut {
 		mode = render.ModeJSON
-	} else if opts.lineOut {
-		mode = render.ModeLine
+	} else if opts.tableOut {
+		mode = render.ModeTable
+	} else if opts.verbose && !opts.lineOut {
+		mode = render.ModeTable
 	}
 
 	useColor := isTTY && !opts.noColor && os.Getenv("NO_COLOR") == ""

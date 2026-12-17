@@ -6,6 +6,9 @@ How much quota is left in your coding agents, from one command.
 
 ```text
 $ tokleft
+agy 5h 100% wk 35% │ claude 5h 94% wk 49% │ codex 5h 65% wk 76% │ go 5h 100% wk 81%
+
+$ tokleft --table
 TOOL         WINDOW               LEFT              RESETS
 agy          5h                   ██████████ 100%   —
              weekly (Gemini)      ███▌······  35%   in 7h 6m
@@ -46,9 +49,10 @@ Providers:
   agy, claude, codex, opencode-go (alias: go)
 
 Flags:
+  --table              Output full table with progress bars and reset times
+  --line               Output one-line summary (default)
   --json               Output normalized JSON
-  --line               Output one-line summary (5h and weekly)
-  -v, --verbose        Show every window without collapsing
+  -v, --verbose        Show full table with every window uncollapsed
   --timeout DURATION   Per-provider timeout (default 8s)
   --max-age DURATION   Use cached result if written within DURATION (default 0)
   --no-color           Disable ANSI colors (also honors NO_COLOR)
@@ -62,10 +66,10 @@ With no providers named, `tokleft` checks every tool you have installed and sile
 ### Examples
 
 ```sh
-tokleft                    # everything installed
+tokleft                    # one-line summary of everything installed
+tokleft --table            # full table with progress bars and reset times
 tokleft codex claude       # only these
-tokleft -v agy             # every window, including agy's per-model-group limits
-tokleft --line             # agy 5h 100% wk 35% │ claude 5h 94% wk 49% │ codex 5h 65% wk 76% │ go 5h 100% wk 81%
+tokleft -v agy             # full table with every window, including agy's per-model-group limits
 tokleft --json             # full, uncollapsed data for scripts
 ```
 
@@ -75,14 +79,14 @@ tokleft --json             # full, uncollapsed data for scripts
 - **Colors** are based on *used* %: yellow from 75%, red from 90% or when the limit is hit.
 - **Collapsing:** by default, each tool shows only its tightest window (least left) for each window type. agy's two model groups therefore become one 5h row and one weekly row, tagged with the group they came from. Use `-v` to see everything.
 - **`(cached 14m ago)`** / **`~49%`**: the live query failed, so this is the last known value.
-- In `--line` mode, `!` marks a limit that has been reached when colors are off. A tool whose query failed shows `err`.
+- In one-line mode (default), `!` marks a limit that has been reached when colors are off. A tool whose query failed shows `err`.
 
 ### Statuslines and scripts
 
 Calling `tokleft` takes about 2 s, mostly because `agy` is slow. For anything that runs it repeatedly, use the cache:
 
 ```sh
-tokleft --line --max-age 60s
+tokleft --max-age 60s
 ```
 
 ### Exit codes

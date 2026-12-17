@@ -85,9 +85,9 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		}
 	})
 
-	t.Run("skips undetected when none named", func(t *testing.T) {
+	t.Run("defaults to line output and skips undetected when none named", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"--line"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		code := run(nil, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 0 {
 			t.Fatalf("got exit %d, want 0 (stderr: %s)", code, errBuf.String())
 		}
@@ -95,11 +95,52 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}
+
+		// Explicit --line produces the same output.
+		out.Reset()
+		code = run([]string{"--line"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		if code != 0 {
+			t.Fatalf("got exit %d, want 0", code)
+		}
+		if out.String() != want {
+			t.Fatalf("--line got %q, want %q", out.String(), want)
+		}
+	})
+
+	t.Run("table and verbose flags", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		code := run([]string{"--table", "agy"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		if code != 0 {
+			t.Fatalf("got exit %d, want 0", code)
+		}
+		if !strings.Contains(out.String(), "TOOL") || !strings.Contains(out.String(), "agy") {
+			t.Errorf("expected table output for --table, got:\n%s", out.String())
+		}
+
+		// -v implies verbose table mode.
+		out.Reset()
+		code = run([]string{"-v", "agy"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		if code != 0 {
+			t.Fatalf("got exit %d, want 0", code)
+		}
+		if !strings.Contains(out.String(), "Gemini · 5h") {
+			t.Errorf("expected verbose table output for -v, got:\n%s", out.String())
+		}
+
+		// --line -v stays in line mode.
+		out.Reset()
+		code = run([]string{"--line", "-v", "agy"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		if code != 0 {
+			t.Fatalf("got exit %d, want 0", code)
+		}
+		if out.String() != "agy 5h 90% wk –\n" {
+			t.Errorf("expected line output for --line -v, got %q", out.String())
+		}
 	})
 
 	t.Run("named undetected provider renders error row and exits 1", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		code := run([]string{"claude", "go"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
+		code := run([]string{"--table", "claude", "go"}, &out, &errBuf, providers, false, func() time.Time { return now }, t.TempDir())
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -145,7 +186,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		}
 		var out, errBuf bytes.Buffer
 		cacheDir := t.TempDir()
-		code := run([]string{"--timeout", "20ms", "--line"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
+		code := run([]string{"--timeout", "20ms"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -156,7 +197,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 		// Table mode should show friendly timeout message.
 		out.Reset()
 		errBuf.Reset()
-		code = run([]string{"--timeout", "20ms"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
+		code = run([]string{"--timeout", "20ms", "--table"}, &out, &errBuf, slow, false, func() time.Time { return now }, cacheDir)
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
@@ -176,7 +217,7 @@ func TestMainFlagsAndExitCodes(t *testing.T) {
 			},
 		}
 		var out, errBuf bytes.Buffer
-		code := run(nil, &out, &errBuf, prefixed, false, func() time.Time { return now }, t.TempDir())
+		code := run([]string{"--table"}, &out, &errBuf, prefixed, false, func() time.Time { return now }, t.TempDir())
 		if code != 1 {
 			t.Fatalf("got exit %d, want 1", code)
 		}
